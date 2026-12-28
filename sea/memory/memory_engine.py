@@ -7,6 +7,7 @@ from ..types import MemoryItem, MemoryLayer
 from ..util import read_json, write_json
 from .embedder import Embedder, build_embedder
 from .skill_library import SkillLibrary
+from .sleep import sleep as _sleep
 from .temporal_graph import TemporalGraph
 from .vector_index import VectorIndex
 
@@ -35,6 +36,9 @@ class MemoryEngine:
         except (TypeError, ValueError):
             self.working_capacity = 20
         self.items: Dict[str, MemoryItem] = {}
+        # 降级不丢数据：embedder 挂了文本照存、词检索兜底，且明说
+        self.degraded = False
+        self.degraded_reason = ""
         self.episodic = VectorIndex(self.dim, os.path.join(root, "episodic.npz"))
         self.semantic = VectorIndex(self.dim, os.path.join(root, "semantic.npz"))
         self.graph = TemporalGraph(os.path.join(root, "facts.json"))
@@ -52,7 +56,10 @@ class MemoryEngine:
 
     def remember(self, text: str, layer: MemoryLayer = MemoryLayer.SEMANTIC,
                  kind: str = "note", salience: float = 0.5,
-                 meta: Optional[Dict] = None) -> MemoryItem:
+                 meta: Optional[Dict] = None,
+                 origin_ts: Optional[float] = None, origin_id: str = "",
+                 origin_tz: str = "",
+                 ttl_seconds: Optional[float] = None) -> MemoryItem:
         if not isinstance(layer, MemoryLayer):
             layer = MemoryLayer(str(layer).strip().lower())
         try:
@@ -63,7 +70,10 @@ class MemoryEngine:
             salience = 0.5
         it = MemoryItem(layer=layer, kind=str(kind or "note"), text=str(text),
                         salience=min(1.0, max(0.0, salience)),
-                        meta=dict(meta) if isinstance(meta, dict) else {})
+                        meta=dict(meta) if isinstance(meta, dict) else {},
+                        origin_ts=origin_ts, origin_id=str(origin_id or ""),
+                        origin_tz=str(origin_tz or ""),
+                        ttl_seconds=ttl_seconds)
         if layer == MemoryLayer.WORKING:
             self.working.append(it)
             while len(self.working) > self.working_capacity:
@@ -72,8 +82,15 @@ class MemoryEngine:
         index = {MemoryLayer.EPISODIC: self.episodic,
                  MemoryLayer.SEMANTIC: self.semantic}.get(layer)
         if index is not None:
-            vec = self.embedder.encode_one(it.text)  # 先编码，失败不留孤儿条目
-            index.add(vec, it.id)
+            try:
+                vec = self.embedder.encode_one(it.text)
+                index.add(vec, it.id)
+            except Exception as e:
+                # 降级：文本照存（词检索兜底），向量后补；状态可见
+                self.degraded = True
+                self.degraded_reason = f"embedder 不可用: {type(e).__name__}: {e}"
+                print(f"[memory] {self.degraded_reason}，文本先存",
+                      file=sys.stderr)
         self.items[it.id] = it
         try:
             self._save()
@@ -101,16 +118,67 @@ class MemoryEngine:
             threshold = float(min_score)
         except (TypeError, ValueError):
             threshold = DEFAULT_RECALL_MIN_SCORE
-        qv = self.embedder.encode_one(str(query))
+        try:
+            qv = self.embedder.encode_one(str(query))
+        except Exception as e:
+            self.degraded = True
+            self.degraded_reason = f"embedder 不可用: {type(e).__name__}: {e}"
+            return self._recall_keyword(str(query), k)
         best: Dict[str, float] = {}
         for index in (self.episodic, self.semantic):
             for score, idx in index.search(qv, k):
                 if score >= threshold and score > best.get(idx, float("-inf")):
                     best[idx] = score
         out = [Recalled(self.items[idx], score)
-               for idx, score in best.items() if idx in self.items]
+               for idx, score in best.items()
+               if idx in self.items
+               and self.items[idx].status == "current"]
         out.sort(key=lambda r: (-r.score, -r.item.salience, -r.item.ts))
-        return out[:k]
+        out = out[:k]
+        for r in out:
+            r.item.access_count += 1
+        return out
+
+    def _recall_keyword(self, query: str, k: int) -> List[Recalled]:
+        """降级检索：中文 bigram + 英文词重叠，不依赖向量。"""
+        from .skill_library import _search_tokens
+        q = _search_tokens(query)
+        scored = []
+        for it in self.items.values():
+            if it.status != "current" or not q:
+                continue
+            d = _search_tokens(it.text)
+            overlap = len(q & d)
+            if overlap:
+                scored.append(Recalled(it, overlap / max(1, len(q))))
+        scored.sort(key=lambda r: (-r.score, -r.item.salience, -r.item.ts))
+        return scored[:k]
+
+    def supersede(self, old_id: str, new_text: str, **kwargs) -> MemoryItem:
+        """冲突处理：旧条目标 superseded（不删），新条目为 current。"""
+        old = self.items.get(old_id)
+        if old is None:
+            raise KeyError(f"未找到记忆: {old_id}")
+        kwargs.setdefault("layer", old.layer)
+        kwargs.setdefault("kind", old.kind)
+        new = self.remember(new_text, **kwargs)
+        old.status = "superseded"
+        old.superseded_by = new.id
+        self._save()
+        return new
+
+    def sleep(self, **kwargs) -> Dict:
+        """Memory Sleep L1/L2 整理，归档不删除，返回报告。"""
+        report = _sleep(self.items, embedder=self.embedder, **kwargs)
+        for mid in report["archived_ids"]:
+            self.episodic.remove(mid)
+            self.semantic.remove(mid)
+        self._save()
+        return report
+
+    def export_all(self) -> List[Dict]:
+        """全量导出（含 superseded/archived），靠条数验收不靠分页。"""
+        return [it.to_dict() for it in self.items.values()]
 
     def build_context(self, query: str, k: int = 4) -> str:
         hits = self.recall(query, top_k=k)
