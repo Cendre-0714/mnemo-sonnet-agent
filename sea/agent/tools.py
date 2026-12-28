@@ -57,7 +57,8 @@ def run_tool(name: str, **kwargs) -> str:
         return (f"[错误] 工具 {name} 不允许参数: {', '.join(extra)}"
                 f"（允许: {', '.join(sorted(allowed)) or '无'}）")
     try:
-        return str(_REGISTRY[name]["fn"](**kwargs))
+        from ..guard import sanitize_tool_output
+        return sanitize_tool_output(str(_REGISTRY[name]["fn"](**kwargs)))
     except Exception as e:
         return f"[工具异常] {type(e).__name__}: {e}"
 
