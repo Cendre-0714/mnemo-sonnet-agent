@@ -73,6 +73,15 @@ class MemoryItem:
     salience: float = 0.5
     ts: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: new_id("mem"))
+    # 时间锚：相对日期按原消息时间解析，不按保存/检索日
+    origin_ts: Optional[float] = None
+    origin_id: str = ""
+    origin_tz: str = ""
+    # 冲突标记：current / superseded / archived（归档不删除）
+    status: str = "current"
+    superseded_by: str = ""
+    access_count: int = 0
+    ttl_seconds: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -96,6 +105,17 @@ class MemoryItem:
             salience=min(1.0, max(0.0, _opt_float(d, "salience", 0.5))),
             ts=_opt_float(d, "ts", time.time()),
             id=_opt_str(d, "id") or new_id("mem"),
+            origin_ts=(_opt_float(d, "origin_ts", 0.0)
+                       if d.get("origin_ts") is not None else None),
+            origin_id=_opt_str(d, "origin_id"),
+            origin_tz=_opt_str(d, "origin_tz"),
+            status=(_opt_str(d, "status", "current")
+                    if _opt_str(d, "status", "current") in
+                    ("current", "superseded", "archived") else "current"),
+            superseded_by=_opt_str(d, "superseded_by"),
+            access_count=_opt_int(d, "access_count", 0, minimum=0),
+            ttl_seconds=(_opt_float(d, "ttl_seconds", 0.0)
+                         if d.get("ttl_seconds") is not None else None),
         )
 
 @dataclass
@@ -142,6 +162,8 @@ class Skill:
     tags: List[str] = field(default_factory=list)
     id: str = field(default_factory=lambda: new_id("skill"))
     created_at: float = field(default_factory=time.time)
+    # 学习闭环：draft 待审 / active 在用 / retired 低成功率退休
+    status: str = "active"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -170,6 +192,9 @@ class Skill:
             tags=tags,
             id=_opt_str(d, "id") or new_id("skill"),
             created_at=_opt_float(d, "created_at", time.time()),
+            status=(_opt_str(d, "status", "active")
+                    if _opt_str(d, "status", "active") in
+                    ("draft", "active", "retired") else "active"),
         )
 
     @property
