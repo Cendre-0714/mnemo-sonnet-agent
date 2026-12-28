@@ -89,7 +89,8 @@ class SkillLibrary:
         if k <= 0 or not str(query or "").strip():
             return []
         candidates = [s for s in self.skills.values()
-                      if s.confidence >= (min_confidence or 0.0)]
+                      if s.status == "active"
+                      and s.confidence >= (min_confidence or 0.0)]
         if not candidates:
             return []
         q_tokens = _search_tokens(query)
@@ -164,6 +165,8 @@ class SkillLibrary:
         s = self.skills.get(name)
         if s is None:
             return None, f"未找到技能: {name}"
+        if s.status != "active":
+            return None, f"技能 {name} 状态为 {s.status}，不可执行"
         ok, result, out = run_isolated(s.code, entry="run", kwargs=kwargs,
                                        timeout=_timeout)
         if ok:
@@ -173,6 +176,47 @@ class SkillLibrary:
         s.failure = max(0, s.failure or 0) + 1
         self._save_quietly()
         return None, out
+
+    # -- 学习闭环：草稿待审 / 退休 --------------------------------------
+    def propose_draft(self, skill) -> Skill:
+        """新技能先入草稿，审过才进 active，不直接上线。"""
+        if isinstance(skill, Skill):
+            skill.status = "draft"
+            return self.add(skill)
+        raise ValueError("propose_draft 需要 Skill")
+
+    def approve(self, name: str) -> Tuple[bool, str]:
+        s = self.skills.get(name)
+        if s is None:
+            return False, f"未找到技能: {name}"
+        ok, msg = self.validate(s)
+        if not ok:
+            return False, f"验证未过，不批准: {msg}"
+        s.status = "active"
+        self._save()
+        return True, "已批准上线"
+
+    def reject(self, name: str) -> bool:
+        s = self.skills.get(name)
+        if s is None or s.status != "draft":
+            return False
+        s.status = "retired"
+        self._save()
+        return True
+
+    def retire_low_performers(self, min_samples: int = 5,
+                              min_success_rate: float = 0.3) -> List[str]:
+        """样本够且成功率太低的技能退休（保留记录，不删）。"""
+        retired = []
+        for s in self.skills.values():
+            total = (s.success or 0) + (s.failure or 0)
+            if s.status == "active" and total >= min_samples and \
+                    (s.success or 0) / total < min_success_rate:
+                s.status = "retired"
+                retired.append(s.name)
+        if retired:
+            self._save()
+        return retired
 
     def _save_quietly(self) -> None:
         try:
