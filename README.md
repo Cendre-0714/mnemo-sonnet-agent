@@ -11,6 +11,18 @@ python -m unittest discover -s tests   # 30 项
 python scripts/eval_holdout.py          # 留出集 24 题，不调参直跑
 ```
 
+## 0.3.0 大更新（2026-12-31）：Aura 融合安卓端
+
+Mnemo 不再只是 Python 工程：`android/` 新增 Aura 融合安卓端，
+一句话解析成日程/待办/提醒/笔记，事项自动进记忆。
+模型 Google Gemma 3 1B 经 LiteRT-LM 在手机本地推理，
+**首次下载约 557MB（SHA256 校验）、非真内置**，下载后离线可用；
+未下载时规则引擎兜底。记忆（四层/supersede/Sleep）、技能
+（草稿待审→验证上线→退休，受限 DSL 非 Python）、Agent
+（ReAct+反思）、进化（SFT 导出/黄金集）、注入消毒、DAG 编排
+全模块 Kotlin 重写并真接 UI。编译与核心自测通过，**未真机验证**。
+详见 `android/README.md`。
+
 ## 0.2.0 大更新（例子都真跑过）
 
 记忆改口了，旧的不删、查的时候只给新的：
