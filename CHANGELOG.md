@@ -1,5 +1,14 @@
 # Changelog
 
+## 未发布（PC 端）
+
+- 新增 PC 端 `desktop/`：Tauri 2 壳 + Python sidecar 本地
+  服务真接 sea 核心，三栏工作台（会话/轨迹/记忆技能），
+  托盘常驻 + 定时 Sleep，模型渠道可配（本地 Gemma 端点/
+  自填 Key，未配规则后端明说）。CI 出 Windows NSIS/MSI。
+  sidecar 冒烟测试与界面截图验收通过；**未在 Windows
+  真机验证**，版本号待定。
+
 ## 0.3.0（2026-12-31 大更新）
 
 大白话版：Mnemo 长出了手机端。Aura 的一句话事项入口与

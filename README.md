@@ -11,6 +11,18 @@ python -m unittest discover -s tests   # 30 项
 python scripts/eval_holdout.py          # 留出集 24 题，不调参直跑
 ```
 
+## PC 端：Agent 工作台（desktop/）
+
+Grok Bot 式工作台，不是聊天壳：左项目/会话、中任务轨迹
+（思考/行动/观察/反思逐条）、右记忆/技能。Tauri 2 壳 +
+Python sidecar 真接 `sea/` 核心（记忆 recall/supersede/sleep、
+技能草稿审核、ReAct Agent、进化轨迹收集），托盘常驻、
+关窗缩托盘、定时 Sleep 整理记忆。模型渠道可配：本地
+Gemma 经 llama-server/Ollama 的 OpenAI 兼容端点，或自填
+接口 Key；不内置假模型，未配时规则后端跑轨迹并明说。
+Windows 包由 CI workflow 出（NSIS/MSI），未在 Windows
+真机验证。详见 `desktop/README.md`。
+
 ## 0.3.0 大更新（2026-12-31）：Aura 融合安卓端
 
 Mnemo 不再只是 Python 工程：`android/` 新增 Aura 融合安卓端，
